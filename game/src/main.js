@@ -1,5 +1,5 @@
 // TIDELOCK GP — a top-down kart racer around a harbour circuit where the tide
-// itself is the shortcut. Twice a minute the sea rises and floods a sluice
+// itself is the shortcut. Every 48 seconds the sea rises and floods a sluice
 // channel that cuts the eastern hairpin: ride the current through it for a
 // free boost, or mistime it and wallow in harbour mud while the pack sails by.
 // Eight karts, three laps, item pickups, mouse-aimed wave shots, drift boosts.
@@ -68,8 +68,9 @@ const GATE_A = SAMPLES[nearestIdx(1010, 360).idx];
 const GATE_B = SAMPLES[nearestIdx(1062, 215).idx];
 function gateDist(x, y) {
   const vx = GATE_B.x - GATE_A.x, vy = GATE_B.y - GATE_A.y;
-  const t = clamp(((x - GATE_A.x) * vx + (y - GATE_A.y) * vy) / (vx * vx + vy * vy), 0, 1);
-  return { d: Math.hypot(x - (GATE_A.x + vx * t), y - (GATE_A.y + vy * t)), t };
+  const tRaw = ((x - GATE_A.x) * vx + (y - GATE_A.y) * vy) / (vx * vx + vy * vy);
+  const t = clamp(tRaw, 0, 1);
+  return { d: Math.hypot(x - (GATE_A.x + vx * t), y - (GATE_A.y + vy * t)), t, tRaw };
 }
 const GATE_ANG = Math.atan2(GATE_B.y - GATE_A.y, GATE_B.x - GATE_A.x);
 
@@ -106,6 +107,7 @@ function makeKart(i) {
     lane: (rng() - 0.5) * 44, laneT: rng() * 6,
     item: null, shield: 0, spin: 0, boost: 0, drift: 0, driftDir: 0,
     finished: 0, offroad: false, inGate: false, itemCd: 2 + rng() * 4,
+    stuckT: 0, offT: 0, progTotal: -back,
   };
 }
 function reset(shotMode) {
@@ -119,7 +121,7 @@ function reset(shotMode) {
     }
   }
   anchors = []; waves = []; particles = []; skids = [];
-  raceTime = 0; countT = 3.6; tidePhase = 0.12; paused = false; muted = false;
+  raceTime = 0; countT = 3; tidePhase = 0.12; paused = false; muted = false;
   finishOrder = []; banner = ''; bannerT = 0;
   state = shotMode ? 'race' : 'title';
   if (shotMode === 'start') state = 'title';
@@ -130,7 +132,7 @@ function reset(shotMode) {
 function stagePlay() {
   // Mid-race tableau from the real simulation state: lap 2, tide flooding the
   // sluice, player boosting through the pack with a wave item ready.
-  tidePhase = 0.34; raceTime = 74.2;
+  tidePhase = 0.34; raceTime = 34.2;
   const spots = [352, 338, 366, 324, 310, 380, 296, 394];
   karts.forEach((k, i) => {
     const s = SAMPLES[spots[i] % N], lat = [-16, 14, -26, 24, 4, -8, 30, -32][i];
@@ -140,17 +142,17 @@ function stagePlay() {
   });
   karts[0].item = 'WAVE'; karts[0].boost = 0.9; karts[2].shield = 5;
   mouse.x = karts[0].x - 138; mouse.y = karts[0].y - 34;
-  anchors.push({ x: karts[0].x + 64, y: karts[0].y + 26, live: true });
+  anchors.push({ x: karts[0].x + 64, y: karts[0].y + 26, live: true, owner: 3, age: 9, life: 25 });
   for (let i = 0; i < 26; i++) spawnParticle(karts[0].x - Math.cos(karts[0].ang) * 18, karts[0].y - Math.sin(karts[0].ang) * 18, '#7dd3fc');
 }
 function stageEnd() {
-  tidePhase = 0.62; raceTime = 161.4;
+  tidePhase = 0.62; raceTime = 97.8;
   const order = [0, 3, 1, 5, 2, 6, 4, 7];
   order.forEach((ki, pos) => {
     const k = karts[ki], s = SAMPLES[(N - 10 - pos * 21 + N) % N], lat = (pos % 2 ? 18 : -18);
     k.x = s.x + s.nx * lat; k.y = s.y + s.ny * lat; k.ang = s.ang;
     k.idx = (N - 10 - pos * 21 + N) % N; k.total = TOTAL_LAPS * N - pos * 21; k.lap = TOTAL_LAPS;
-    k.finished = 158.2 + pos * 1.37;
+    k.finished = 88.2 + pos * 1.37;
   });
   finishOrder = order.slice();
   karts[0].item = null;
@@ -193,6 +195,7 @@ addEventListener('keydown', e => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
   audio();
   if (e.key === 'Enter' && state === 'title') startCount();
+  if (e.key === 'Enter' && state === 'finish' && !SHOT) { reset(null); startCount(); }
   if (e.key === ' ' && state === 'race') useItem(karts[0]);
   if (e.key.toLowerCase() === 'p' && state === 'race') paused = !paused;
   if (e.key.toLowerCase() === 'm') muted = !muted;
@@ -208,10 +211,11 @@ canvas.addEventListener('mousemove', toLogical);
 canvas.addEventListener('mousedown', e => {
   toLogical(e); mouse.down = true; audio();
   if (state === 'title') startCount();
+  else if (state === 'finish' && !SHOT) { reset(null); startCount(); }
   else if (state === 'race' && !paused) useItem(karts[0]);
 });
 addEventListener('mouseup', () => { mouse.down = false; });
-function startCount() { state = 'count'; countT = 3.6; announce('Countdown. Three laps. Watch the tide gauge.'); }
+function startCount() { state = 'count'; countT = 3; announce('Countdown. Three laps. Watch the tide gauge.'); }
 
 // ---------- items & particles ----------
 function spawnParticle(x, y, color, spread, life) {
@@ -227,7 +231,7 @@ function useItem(k) {
   if (item === 'BOOST') { k.boost = Math.max(k.boost, 1.15); if (k.isPlayer) sfx.boost(); }
   if (item === 'BUBBLE') { k.shield = 8; if (k.isPlayer) sfx.pickup(); }
   if (item === 'ANCHOR') {
-    anchors.push({ x: k.x - Math.cos(k.ang) * 30, y: k.y - Math.sin(k.ang) * 30, live: true, owner: k.i });
+    anchors.push({ x: k.x - Math.cos(k.ang) * 30, y: k.y - Math.sin(k.ang) * 30, live: true, owner: k.i, age: 0, life: 25 });
     if (k.isPlayer) sfx.wave();
   }
   if (item === 'WAVE') {
@@ -257,7 +261,7 @@ function driveKart(k, dt, input) {
       if (after >= TOTAL_LAPS) {
         k.finished = raceTime; finishOrder.push(k.i);
         if (k.isPlayer) { sfx.finish(); banner = 'FINISH!'; bannerT = 2.4; }
-        if (finishOrder.length >= 8 || (karts[0].finished && finishOrder.length >= 4)) state = 'finish';
+        if (finishOrder.length >= 8) state = 'finish';
       } else if (k.isPlayer) {
         sfx.lap();
         banner = after === TOTAL_LAPS - 1 ? 'FINAL LAP!' : 'LAP ' + (after + 1);
@@ -267,7 +271,8 @@ function driveKart(k, dt, input) {
   }
   k.idx = near.idx;
   const gate = gateDist(k.x, k.y);
-  k.inGate = gate.d < 40;
+  // Only the channel itself, not the road beyond either sluice mouth.
+  k.inGate = gate.d < 36 && gate.tRaw > -0.04 && gate.tRaw < 1.04;
   k.offroad = near.dist > ROAD_HALF && !k.inGate;
 
   const speed = Math.hypot(k.vx, k.vy);
@@ -377,7 +382,8 @@ function standings() {
   });
 }
 function update(dt) {
-  tidePhase = (tidePhase + dt / 48) % 1; // a full tide every 48 seconds
+  if (paused) return; // pause freezes the tide, banner and particles too
+  if (state === 'race') tidePhase = (tidePhase + dt / 48) % 1; // a full tide every 48 seconds
   if (bannerT > 0) bannerT -= dt;
   for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
   particles = particles.filter(p => p.life > 0);
@@ -386,29 +392,52 @@ function update(dt) {
   if (state === 'count') {
     const prev = Math.ceil(countT);
     countT -= dt;
-    if (Math.ceil(countT) !== prev && countT > 0.6) sfx.count();
-    if (countT <= 0.6 && prev > 0) { /* GO handled below */ }
+    if (countT > 0 && Math.ceil(countT) !== prev) sfx.count();
     if (countT <= 0) { state = 'race'; banner = 'GO!'; bannerT = 0.9; sfx.go(); announce('Go! Three laps.'); }
     return;
   }
-  if (state !== 'race' || paused) return;
+  if (state !== 'race') return;
   raceTime += dt;
+  // Once you finish, stragglers get 15 more seconds before results (DNF).
+  if (karts[0].finished && raceTime - karts[0].finished > 15) state = 'finish';
   for (const k of karts) {
     if (k.finished) { // victory cruise
       k.vx *= Math.pow(0.4, dt); k.vy *= Math.pow(0.4, dt);
       k.x += k.vx * dt; k.y += k.vy * dt; continue;
     }
     driveKart(k, dt, k.isPlayer ? playerInput() : aiInput(k, dt));
+    // AI recovery: a rival wedged off-track or making no progress for
+    // several seconds is put back on the centreline instead of soft-locking
+    // the results table. The player always recovers by driving (or R).
+    if (!k.isPlayer && !k.finished) {
+      k.offT = k.offroad ? k.offT + dt : 0;
+      if (k.total > k.progTotal + 3) { k.progTotal = k.total; k.stuckT = 0; }
+      else k.stuckT += dt;
+      if ((k.offT > 4 || k.stuckT > 4) && raceTime > 5) {
+        const s = SAMPLES[k.idx];
+        k.x = s.x; k.y = s.y; k.ang = s.ang;
+        k.vx = Math.cos(s.ang) * 100; k.vy = Math.sin(s.ang) * 100;
+        k.spin = 0; k.offT = 0; k.stuckT = 0; k.progTotal = k.total;
+        for (let i = 0; i < 10; i++) spawnParticle(k.x, k.y, '#bae6fd');
+      }
+    }
   }
-  // Soft kart-to-kart bumps.
+  // Soft kart-to-kart bumps: separate positionally and exchange only the
+  // velocity component along the line of centres, and only while closing.
+  // Swapping whole velocity vectors every frame wedged pairs of karts
+  // together at near-zero speed.
   for (let i = 0; i < karts.length; i++) for (let j = i + 1; j < karts.length; j++) {
     const a = karts[i], b = karts[j], d2 = dist2(a.x, a.y, b.x, b.y);
     if (d2 < 30 * 30 && d2 > 0.01) {
-      const d = Math.sqrt(d2), push = (30 - d) / d * 0.5;
-      const px = (b.x - a.x) * push, py = (b.y - a.y) * push;
-      a.x -= px; a.y -= py; b.x += px; b.y += py;
-      const tvx = a.vx; a.vx = b.vx * 0.92; b.vx = tvx * 0.92;
-      const tvy = a.vy; a.vy = b.vy * 0.92; b.vy = tvy * 0.92;
+      const d = Math.sqrt(d2), nx = (b.x - a.x) / d, ny = (b.y - a.y) / d;
+      const push = (30 - d) / 2;
+      a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+      const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (closing > 0) {
+        const impulse = closing * 0.82;
+        a.vx -= nx * impulse; a.vy -= ny * impulse;
+        b.vx += nx * impulse; b.vy += ny * impulse;
+      }
     }
   }
   for (const p of pickups) {
@@ -426,8 +455,11 @@ function update(dt) {
   }
   for (const a of anchors) {
     if (!a.live) continue;
+    a.age += dt; a.life -= dt;
+    if (a.life <= 0) { a.live = false; continue; }
     for (const k of karts) {
-      if (k.i !== a.owner && !k.finished && dist2(k.x, k.y, a.x, a.y) < 25 * 25) {
+      // The owner is only immune while pulling away from their own drop.
+      if ((k.i !== a.owner || a.age > 1.5) && !k.finished && dist2(k.x, k.y, a.x, a.y) < 25 * 25) {
         a.live = false; hurtKart(k, false); break;
       }
     }
@@ -816,11 +848,11 @@ function drawTitle(t) {
   ctx.restore();
 }
 function drawCount() {
-  const n = Math.ceil(countT - 0.6);
+  const n = clamp(Math.ceil(countT), 1, 3);
   ctx.textAlign = 'center';
   ctx.font = '900 130px system-ui, sans-serif';
   ctx.lineWidth = 16; ctx.strokeStyle = 'rgba(4,24,40,0.88)';
-  const label = n >= 1 ? String(n) : 'GO!';
+  const label = String(n);
   ctx.strokeText(label, W / 2, H / 2 + 20);
   ctx.fillStyle = n >= 1 ? '#f8fafc' : '#4ade80';
   ctx.fillText(label, W / 2, H / 2 + 20);
