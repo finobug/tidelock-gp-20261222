@@ -4,8 +4,8 @@
 ![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/finobug/tidelock-gp-20261222/rank.svg)
 ![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/finobug/tidelock-gp-20261222/reward.svg)
 
-Entry for make.fun competition `best-kart-racer-game-20261222-1600`
-("Make the best kart racer game", $100 across 50 paid places).
+Entry for the make.fun bounty [Make the best kart racer game](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
+(competition `best-kart-racer-game-20261222-1600`, $100 across 50 paid places).
 
 Eight karts race three laps around TIDELOCK HARBOUR, a top-down circuit
 drawn entirely with canvas paths — no assets, no network, no build step.
